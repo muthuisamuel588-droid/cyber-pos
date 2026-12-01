@@ -10,7 +10,7 @@ router.use(auth.requireAuth);
 
 router.get(
   '/movements',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const productId = int(req.query.product_id, 0);
     const limit = Math.min(int(req.query.limit, 100), 1000);
@@ -30,7 +30,7 @@ router.get(
 /** Low stock list for the dashboard alert panel. */
 router.get(
   '/low',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const products = req.db
       .prepare(
@@ -46,7 +46,7 @@ router.get(
 
 router.post(
   '/adjust',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const db = req.db;
     const productId = int(req.body?.product_id, 0);
@@ -83,7 +83,7 @@ router.post(
 
 router.get(
   '/valuation',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const rows = req.db
       .prepare(

@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { hashPassword } = require('./db');
 const { forbidden, str } = require('./util');
+const { resolvePermissions, requirePermission, PERMISSIONS } = require('./permissions');
 
 // Sessions live in memory only: closing the POS logs everyone out and nothing
 // about a session is ever written to disk.
@@ -98,6 +99,9 @@ module.exports = {
   attachUser,
   requireAuth,
   requireRole,
+  requirePermission,
+  resolvePermissions,
+  PERMISSIONS,
   verifyPassword,
   setPassword,
   publicUser,

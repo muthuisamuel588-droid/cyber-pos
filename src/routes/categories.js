@@ -22,7 +22,7 @@ router.get(
 
 router.post(
   '/',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const name = str(req.body?.name);
     if (!name) throw bad('Category name is required');
@@ -39,7 +39,7 @@ router.post(
 
 router.put(
   '/:id',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const id = Number(req.params.id);
     const existing = req.db.prepare('SELECT * FROM categories WHERE id = ?').get(id);
@@ -53,7 +53,7 @@ router.put(
 
 router.delete(
   '/:id',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const id = Number(req.params.id);
     const existing = req.db.prepare('SELECT * FROM categories WHERE id = ?').get(id);

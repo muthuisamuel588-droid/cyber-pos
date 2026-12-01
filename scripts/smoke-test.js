@@ -312,6 +312,23 @@ async function run() {
     const csv = await api(admin, 'GET', '/api/reports/export.csv');
     check('sales CSV export works', csv.status === 200 && String(csv.body.raw).includes('Invoice'));
 
+    const mpesaSale = await api(cashier, 'POST', '/api/sales', {
+      lines: [{ product_id: bread, name: 'Bread', sku: 'BAK-001', price: 30, cost: 30, qty: 1, tax_rate: 0 }],
+      payment_method: 'mobile', paid: 30,
+    });
+    check('M-Pesa sale accepted', mpesaSale.status === 201, JSON.stringify(mpesaSale.body));
+
+    const statement = await api(admin, 'GET', '/api/reports/statement');
+    check('statement loads', statement.status === 200 && statement.body.products.length > 0, JSON.stringify(statement.body).slice(0, 200));
+    check('statement covers day, week and month', ['day', 'week', 'month'].every((key) => statement.body.periods?.[key]?.from && statement.body.summary?.[key]));
+    check('cash and M-Pesa are reported separately', statement.body.summary.day.mpesa.total === 30 && statement.body.summary.day.cash.total === 0, JSON.stringify(statement.body.summary.day));
+    const breadStatement = statement.body.products.find((p) => p.name === 'Bread');
+    check('statement lists products sold and remaining', !!breadStatement && breadStatement.sold_day >= 1 && typeof breadStatement.stock === 'number', JSON.stringify(breadStatement));
+    const badStatement = await api(admin, 'GET', '/api/reports/statement?date=not-a-date');
+    check('bad statement date falls back safely', badStatement.status === 200 && /^\d{4}-\d{2}-\d{2}$/.test(badStatement.body.date));
+    const cashierStatement = await api(cashier, 'GET', '/api/reports/statement');
+    check('cashier cannot read the statement', cashierStatement.status === 403);
+
     console.log('\nUsers');
     const newUser = await api(admin, 'POST', '/api/users', {
       username: 'till2', password: 'secret123', role: 'cashier', full_name: 'Till Two',
@@ -332,6 +349,46 @@ async function run() {
 
     const cashierUsers = await api(cashier, 'GET', '/api/users');
     check('cashier cannot list users', cashierUsers.status === 403);
+
+    console.log('\nPermissions');
+    const usersList = await api(admin, 'GET', '/api/users');
+    check('users list includes the permission catalog', Array.isArray(usersList.body.permission_catalog) && usersList.body.permission_catalog.length >= 9);
+
+    const managerLogin = await api(null, 'POST', '/api/auth/login', { username: 'manager', password: 'manager123' });
+    check('manager can sign in', managerLogin.status === 200);
+    const manager = managerLogin.body.token;
+    const managerUsers = await api(manager, 'GET', '/api/users');
+    check('manager cannot manage users by default', managerUsers.status === 403);
+
+    const reporter = await api(admin, 'POST', '/api/users', {
+      username: 'reporter', password: 'secret123', role: 'cashier', full_name: 'Report Reader',
+      permissions: { canSell: true, canViewReports: true },
+    });
+    check('a single permission can be granted', reporter.status === 201 && reporter.body.user.permissions.canViewReports === true, JSON.stringify(reporter.body));
+
+    const reporterLogin = await api(null, 'POST', '/api/auth/login', { username: 'reporter', password: 'secret123' });
+    const reporterToken = reporterLogin.body.token;
+    const reporterMe = await api(reporterToken, 'GET', '/api/auth/me');
+    check('granted permission is live', reporterMe.body.permissions.canViewReports === true && reporterMe.body.permissions.canManageProducts === false);
+    const reporterReports = await api(reporterToken, 'GET', '/api/reports/sales');
+    check('granted permission opens the report', reporterReports.status === 200);
+    const reporterProducts = await api(reporterToken, 'POST', '/api/products', { name: 'Nope', price: 1 });
+    check('ungranted permission stays blocked', reporterProducts.status === 403);
+
+    const extended = await api(admin, 'PUT', `/api/users/${reporter.body.user.id}`, {
+      full_name: 'Report Reader', role: 'cashier', active: true,
+      permissions: { canSell: true, canViewReports: true, canManageUsers: true },
+    });
+    check('permissions can be extended', extended.status === 200 && extended.body.user.permissions.canManageUsers === true);
+    const reporterCanList = await api(reporterToken, 'GET', '/api/users');
+    check('a non-admin can manage users once granted', reporterCanList.status === 200);
+
+    const revoked = await api(admin, 'PUT', `/api/users/${reporter.body.user.id}`, {
+      full_name: 'Report Reader', role: 'cashier', active: true,
+      permissions: { canSell: true, canViewReports: true },
+    });
+    const reporterCannotList = await api(reporterToken, 'GET', '/api/users');
+    check('revoking a permission takes effect immediately', revoked.status === 200 && reporterCannotList.status === 403);
 
     console.log('\nSettings');
     const settings = await api(admin, 'GET', '/api/settings');
@@ -373,7 +430,7 @@ async function run() {
     const afterReset = await api(admin, 'GET', '/api/reports/sales');
     check('no sales after reset', afterReset.body.total === 0);
     const stillHaveUsers = await api(admin, 'GET', '/api/users');
-    check('reset keeps users', stillHaveUsers.body.users.length === 4, `got ${stillHaveUsers.body.users.length}`);
+    check('reset keeps users', stillHaveUsers.body.users.length === 5, `got ${stillHaveUsers.body.users.length}`);
 
     const badRestore = await api(admin, 'POST', '/api/backup/restore.json', { json: '{"hello":1}' });
     check('invalid restore file rejected', badRestore.status === 400);

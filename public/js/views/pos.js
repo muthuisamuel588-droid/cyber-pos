@@ -12,7 +12,7 @@ import { showReceipt } from '../receipt.js';
 const PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash' },
   { value: 'card', label: 'Card' },
-  { value: 'mobile', label: 'Mobile money' },
+  { value: 'mobile', label: 'M-Pesa' },
   { value: 'credit', label: 'On account' },
 ];
 
@@ -29,9 +29,12 @@ export default async function posView() {
     note: '',
   };
 
-  // ---- left: search + product grid
+  // ---- left: search + categories + product grid
   const searchInput = input({ placeholder: 'Scan a barcode or search products…', autocomplete: 'off' });
   const results = el('div.pos-results');
+  const categoryBar = el('div.pos-categories');
+  const categoryWatermark = el('div.pos-watermark');
+  const resultsWrap = el('div.pos-results-wrap', categoryWatermark, results);
   const searchBox = el('div.pos-search',
     el('div.row',
       el('div.search-box', icon(ICONS.search), searchInput),
@@ -39,7 +42,7 @@ export default async function posView() {
     )
   );
 
-  container.appendChild(el('div.pos-left', searchBox, results));
+  container.appendChild(el('div.pos-left', searchBox, categoryBar, resultsWrap));
   const right = el('div.pos-right');
   container.appendChild(right);
 
@@ -53,11 +56,61 @@ export default async function posView() {
   // ---------------------------------------------------------------- data
 
   let products = [];
+  let categories = [];
+  let activeCategory = null;
 
   async function loadProducts() {
     const data = await api.get('/api/products?limit=500');
     products = data.products;
     return products;
+  }
+
+  async function loadCategories() {
+    const data = await api.get('/api/categories');
+    categories = data.categories;
+    renderCategoryBar();
+    return categories;
+  }
+
+  function hexToRgba(hex, alpha) {
+    const value = String(hex || '#64748b').replace('#', '');
+    const full = value.length === 3 ? value.split('').map((c) => c + c).join('') : value;
+    const number = parseInt(full, 16);
+    if (!Number.isFinite(number)) return `rgba(100, 116, 139, ${alpha})`;
+    const r = (number >> 16) & 255;
+    const g = (number >> 8) & 255;
+    const b = number & 255;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function renderCategoryBar() {
+    clear(categoryBar);
+    categoryBar.appendChild(el('button.cat-chip', {
+      class: activeCategory === null ? 'active' : '',
+      onclick: () => selectCategory(null),
+    }, el('span.cat-dot', { style: { background: 'var(--accent)' } }), 'All products'));
+
+    for (const category of categories) {
+      const active = activeCategory === category.id;
+      categoryBar.appendChild(el('button.cat-chip', {
+        class: active ? 'active' : '',
+        title: `${category.product_count} product(s)`,
+        style: active ? { borderColor: category.color, background: hexToRgba(category.color, 0.14), color: 'var(--text)' } : null,
+        onclick: () => selectCategory(category.id),
+      }, el('span.cat-dot', { style: { background: category.color } }), category.name));
+    }
+  }
+
+  function selectCategory(id) {
+    activeCategory = id;
+    const category = categories.find((c) => c.id === id) || null;
+    resultsWrap.classList.toggle('has-cat', !!category);
+    categoryWatermark.textContent = category ? category.name : '';
+    resultsWrap.style.setProperty('--cat-color', category ? category.color : 'transparent');
+    resultsWrap.style.setProperty('--cat-bg', category ? hexToRgba(category.color, 0.07) : 'transparent');
+    renderCategoryBar();
+    renderResults(searchInput.value);
+    searchInput.focus();
   }
 
   function findByBarcode(code) {
@@ -66,17 +119,19 @@ export default async function posView() {
 
   function renderResults(term = '') {
     const needle = term.trim().toLowerCase();
+    const inCategory = (p) => activeCategory === null || p.category_id === activeCategory;
     const matches = (needle
-      ? products.filter((p) => p.name.toLowerCase().includes(needle) || (p.sku || '').toLowerCase().includes(needle) || (p.barcode || '').includes(needle))
-      : products
+      ? products.filter((p) => inCategory(p) && (p.name.toLowerCase().includes(needle) || (p.sku || '').toLowerCase().includes(needle) || (p.barcode || '').includes(needle)))
+      : products.filter(inCategory)
     ).slice(0, 60);
 
     clear(results);
     if (!matches.length) {
+      const category = categories.find((c) => c.id === activeCategory);
       results.appendChild(el('div.empty',
         el('div.icon', '⌕'),
-        el('p', products.length ? 'No product matches that' : 'No products yet'),
-        el('small', products.length ? 'Try a different search.' : 'Add products on the Products page first.')
+        el('p', needle ? 'No product matches that' : category ? `Nothing in ${category.name}` : 'No products yet'),
+        el('small', needle ? 'Try a different search.' : category ? 'Pick another category or add products to this one.' : 'Add products on the Products page first.')
       ));
       return;
     }
@@ -643,7 +698,7 @@ export default async function posView() {
 
   // ---------------------------------------------------------------- go
 
-  await loadProducts();
+  await Promise.all([loadProducts(), loadCategories()]);
   renderResults('');
 
   // A held sale handed over from the Held Sales page arrives via sessionStorage.

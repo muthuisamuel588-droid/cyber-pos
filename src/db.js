@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash TEXT NOT NULL,
   full_name     TEXT,
   role          TEXT NOT NULL DEFAULT 'cashier',
+  permissions   TEXT,
   active        INTEGER NOT NULL DEFAULT 1,
   created_at    TEXT NOT NULL DEFAULT (datetime('now','localtime'))
 );
@@ -216,6 +217,13 @@ function open() {
   fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
   const db = new DatabaseSync(DB_PATH);
   db.exec(SCHEMA);
+
+  // Databases created before per-user permissions exist still need the column.
+  const userColumns = db.prepare('PRAGMA table_info(users)').all();
+  if (!userColumns.some((column) => column.name === 'permissions')) {
+    db.exec('ALTER TABLE users ADD COLUMN permissions TEXT');
+  }
+
   seed(db);
   return db;
 }

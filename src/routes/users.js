@@ -3,6 +3,13 @@
 const express = require('express');
 const auth = require('../auth');
 const { hashPassword } = require('../db');
+const {
+  PERMISSIONS,
+  resolvePermissions,
+  permissionMap,
+  storedOverrides,
+  countUserManagers,
+} = require('../permissions');
 const { wrap, str, bad, notFound } = require('../util');
 const { publicUser } = require('../auth');
 
@@ -11,18 +18,26 @@ router.use(auth.requireAuth);
 
 const ROLES = ['admin', 'manager', 'cashier'];
 
+function withPermissions(row) {
+  return { ...publicUser(row), created_at: row.created_at, permissions: resolvePermissions(row) };
+}
+
 router.get(
   '/',
-  auth.requireRole('admin'),
+  auth.requirePermission('canManageUsers'),
   wrap((req, res) => {
     const users = req.db.prepare('SELECT * FROM users ORDER BY username').all();
-    res.json({ users: users.map(publicUser), roles: ROLES });
+    res.json({
+      users: users.map(withPermissions),
+      roles: ROLES,
+      permission_catalog: PERMISSIONS,
+    });
   })
 );
 
 router.post(
   '/',
-  auth.requireRole('admin'),
+  auth.requirePermission('canManageUsers'),
   wrap((req, res) => {
     const username = str(req.body?.username).toLowerCase();
     const password = str(req.body?.password);
@@ -37,19 +52,33 @@ router.post(
       throw bad('That username is taken');
     }
 
+    // Ticks are optional: without them the role's defaults apply.
+    const granted = req.body?.permissions && typeof req.body.permissions === 'object'
+      ? permissionMap(req.body.permissions)
+      : resolvePermissions(role);
+    if (!Object.values(granted).some(Boolean)) {
+      throw bad('Give this user at least one permission');
+    }
+
     const info = req.db
-      .prepare('INSERT INTO users (username, password_hash, full_name, role) VALUES (?, ?, ?, ?)')
-      .run(username, hashPassword(password), str(req.body?.full_name), role);
+      .prepare('INSERT INTO users (username, password_hash, full_name, role, permissions) VALUES (?, ?, ?, ?, ?)')
+      .run(
+        username,
+        hashPassword(password),
+        str(req.body?.full_name),
+        role,
+        storedOverrides(role, granted)
+      );
 
     auth.log(req.db, req, 'user_create', `${username} (${role})`);
     const row = req.db.prepare('SELECT * FROM users WHERE id = ?').get(Number(info.lastInsertRowid));
-    res.status(201).json({ user: publicUser(row) });
+    res.status(201).json({ user: withPermissions(row) });
   })
 );
 
 router.put(
   '/:id',
-  auth.requireRole('admin'),
+  auth.requirePermission('canManageUsers'),
   wrap((req, res) => {
     const id = Number(req.params.id);
     const existing = req.db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -65,18 +94,37 @@ router.put(
       if (c === 0) throw bad('This is the only active admin - promote someone else first');
     }
 
+    const hadUserRights = resolvePermissions(existing).canManageUsers;
+    const sendsPermissions = req.body?.permissions && typeof req.body.permissions === 'object';
+    const nextPermissions = sendsPermissions
+      ? permissionMap(req.body.permissions)
+      : (role !== existing.role ? resolvePermissions(role) : resolvePermissions(existing));
+
+    // If this user is the one keeping the Users page reachable, refuse to take
+    // that away. Otherwise a single unchecked box could lock the shop out.
+    if (hadUserRights && active && !nextPermissions.canManageUsers && countUserManagers(req.db, id) === 0) {
+      throw bad('Keep "Users & permissions" on at least one active user');
+    }
+    if (!active && hadUserRights && countUserManagers(req.db, id) === 0) {
+      throw bad('Keep "Users & permissions" on at least one active user');
+    }
+
+    let stored = existing.permissions;
+    if (sendsPermissions) stored = storedOverrides(role, nextPermissions);
+    else if (role !== existing.role) stored = null; // role change resets to its defaults
+
     req.db
-      .prepare('UPDATE users SET full_name = ?, role = ?, active = ? WHERE id = ?')
-      .run(str(req.body?.full_name), role, active, id);
+      .prepare('UPDATE users SET full_name = ?, role = ?, permissions = ?, active = ? WHERE id = ?')
+      .run(str(req.body?.full_name), role, stored, active, id);
 
     auth.log(req.db, req, 'user_update', `${existing.username} -> ${role}${active ? '' : ' (disabled)'}`);
-    res.json({ user: publicUser(req.db.prepare('SELECT * FROM users WHERE id = ?').get(id)) });
+    res.json({ user: withPermissions(req.db.prepare('SELECT * FROM users WHERE id = ?').get(id)) });
   })
 );
 
 router.post(
   '/:id/reset-password',
-  auth.requireRole('admin'),
+  auth.requirePermission('canManageUsers'),
   wrap((req, res) => {
     const id = Number(req.params.id);
     const existing = req.db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -93,7 +141,7 @@ router.post(
 
 router.delete(
   '/:id',
-  auth.requireRole('admin'),
+  auth.requirePermission('canManageUsers'),
   wrap((req, res) => {
     const id = Number(req.params.id);
     const existing = req.db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -103,6 +151,9 @@ router.delete(
     if (existing.role === 'admin') {
       const { c } = req.db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'admin' AND active = 1 AND id <> ?").get(id);
       if (c === 0) throw bad('This is the only active admin - promote someone else first');
+    }
+    if (resolvePermissions(existing).canManageUsers && countUserManagers(req.db, id) === 0) {
+      throw bad('Keep "Users & permissions" on at least one active user');
     }
 
     // Sales and purchases reference users; disabling keeps the history intact.

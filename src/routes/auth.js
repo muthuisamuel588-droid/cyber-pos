@@ -2,6 +2,7 @@
 
 const express = require('express');
 const auth = require('../auth');
+const { resolvePermissions, PERMISSIONS } = require('../permissions');
 const { wrap, str, bad } = require('../util');
 
 const router = express.Router();
@@ -39,7 +40,11 @@ router.get(
   wrap((req, res) => {
     const row = req.db.prepare('SELECT * FROM users WHERE id = ?').get(req.userId);
     if (!row) return res.status(401).json({ error: 'Session no longer valid' });
-    res.json({ user: auth.publicUser(row), permissions: permissionsFor(row.role) });
+    res.json({
+      user: auth.publicUser(row),
+      permissions: resolvePermissions(row),
+      permission_catalog: PERMISSIONS,
+    });
   })
 );
 
@@ -60,19 +65,5 @@ router.post(
     res.json({ ok: true });
   })
 );
-
-function permissionsFor(role) {
-  return {
-    canSell: true,
-    canManageProducts: role === 'admin' || role === 'manager',
-    canPurchase: role === 'admin' || role === 'manager',
-    canManageExpenses: role === 'admin' || role === 'manager',
-    canViewReports: role === 'admin' || role === 'manager',
-    canVoidSales: role === 'admin' || role === 'manager',
-    canManageUsers: role === 'admin',
-    canBackup: role === 'admin',
-    canChangeSettings: role === 'admin',
-  };
-}
 
 module.exports = router;

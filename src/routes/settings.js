@@ -25,7 +25,7 @@ router.get(
 /** Store details are readable by everyone (the till needs them); the rest is admin-only. */
 router.put(
   '/',
-  auth.requireRole('admin'),
+  auth.requirePermission('canChangeSettings'),
   wrap((req, res) => {
     const body = req.body || {};
     const editable = Object.keys(DEFAULT_SETTINGS);

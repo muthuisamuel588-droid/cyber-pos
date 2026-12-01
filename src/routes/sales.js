@@ -225,7 +225,7 @@ router.get(
 /** Cancels a sale and puts the stock back on the shelf. */
 router.post(
   '/:id/void',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canVoidSales'),
   wrap((req, res) => {
     const db = req.db;
     const id = int(req.params.id);

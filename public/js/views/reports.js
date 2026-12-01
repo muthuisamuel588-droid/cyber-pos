@@ -3,11 +3,12 @@ import {
   el, clear, money, qty as fmtQty, table, stat, toast, modal, dateTime, dateOnly,
   input, todayISO, startOfMonthISO, icon, ICONS,
 } from '../ui.js';
-import { showReceipt } from '../receipt.js';
+import { showReceipt, printArea, methodLabel } from '../receipt.js';
 import { state, can } from '../store.js';
 
 const TABS = [
   { key: 'sales', label: 'Sales' },
+  { key: 'statement', label: 'Statement' },
   { key: 'profit', label: 'Profit' },
   { key: 'products', label: 'Top products' },
   { key: 'categories', label: 'By category' },
@@ -23,32 +24,30 @@ export default async function reportsView() {
   const tabs = el('div.tabs');
   const content = el('div');
 
-  wrap.append(
-    el('div.toolbar',
-      el('span.muted', { style: { fontSize: '12.5px' } }, 'From'),
-      fromInput,
-      el('span.muted', { style: { fontSize: '12.5px' } }, 'to'),
-      toInput,
-      el('button.btn.btn-sm', {
-        onclick: () => {
-          fromInput.value = todayISO();
-          toInput.value = todayISO();
-          load();
-        },
-      }, 'Today'),
-      el('button.btn.btn-sm', {
-        onclick: () => {
-          fromInput.value = startOfMonthISO();
-          toInput.value = todayISO();
-          load();
-        },
-      }, 'This month'),
-      el('div.spacer'),
-      el('button.btn', { onclick: exportSales }, icon(ICONS.download), 'Export sales CSV')
-    ),
-    tabs,
-    content
+  const filterBar = el('div.toolbar',
+    el('span.muted', { style: { fontSize: '12.5px' } }, 'From'),
+    fromInput,
+    el('span.muted', { style: { fontSize: '12.5px' } }, 'to'),
+    toInput,
+    el('button.btn.btn-sm', {
+      onclick: () => {
+        fromInput.value = todayISO();
+        toInput.value = todayISO();
+        load();
+      },
+    }, 'Today'),
+    el('button.btn.btn-sm', {
+      onclick: () => {
+        fromInput.value = startOfMonthISO();
+        toInput.value = todayISO();
+        load();
+      },
+    }, 'This month'),
+    el('div.spacer'),
+    el('button.btn', { onclick: exportSales }, icon(ICONS.download), 'Export sales CSV')
   );
+
+  wrap.append(filterBar, tabs, content);
 
   function renderTabs() {
     clear(tabs);
@@ -66,9 +65,11 @@ export default async function reportsView() {
 
   async function load() {
     clear(content);
+    filterBar.style.display = tab === 'statement' ? 'none' : '';
     content.appendChild(el('div.empty', el('p', 'Crunching the numbers…')));
 
     if (tab === 'sales') return loadSales();
+    if (tab === 'statement') return loadStatement();
     if (tab === 'profit') return loadProfit();
     if (tab === 'products') return loadTopProducts();
     if (tab === 'categories') return loadCategories();
@@ -103,7 +104,7 @@ export default async function reportsView() {
             el('div.card-head', el('h3', 'By payment method')),
             el('div.card-body.tight',
               table([
-                { label: 'Method', render: (r) => el('span.badge-pill', r.payment_method) },
+                { label: 'Method', render: (r) => el('span.badge-pill', methodLabel(r.payment_method)) },
                 { label: 'Sales', num: true, render: (r) => r.count },
                 { label: 'Total', num: true, render: (r) => money(r.total) },
               ], data.by_method, { empty: 'Nothing sold yet' })
@@ -121,6 +122,115 @@ export default async function reportsView() {
           )
         )
       )
+    );
+  }
+
+  async function loadStatement() {
+    const dateInput = input({ type: 'date', value: todayISO() });
+    const area = el('div#print-area.statement');
+    const printBtn = el('button.btn.btn-primary', { onclick: () => printArea(area, '190mm') }, icon(ICONS.receipt), 'Print statement');
+
+    const toolbar = el('div.toolbar',
+      el('span.muted', { style: { fontSize: '12.5px' } }, 'Statement date'),
+      dateInput,
+      el('div.spacer'),
+      printBtn
+    );
+
+    clear(content);
+    content.append(toolbar, area);
+
+    async function refresh() {
+      clear(area).appendChild(el('div.empty', el('p', 'Building the statement…')));
+      try {
+        const data = await api.get(`/api/reports/statement?date=${encodeURIComponent(dateInput.value || todayISO())}`);
+        clear(area).appendChild(statementPaper(data));
+      } catch (err) {
+        clear(area).appendChild(el('div.alert.danger', err.message));
+      }
+    }
+
+    dateInput.addEventListener('change', refresh);
+    await refresh();
+  }
+
+  function statementPaper(data) {
+    const otherTotal = (summary) => summary.other.reduce((sum, row) => sum + Number(row.total), 0);
+    const periodRows = [
+      { label: 'Day', dates: dateOnly(data.periods.day.from), summary: data.summary.day },
+      { label: 'Week', dates: `${dateOnly(data.periods.week.from)} - ${dateOnly(data.periods.week.to)}`, summary: data.summary.week },
+      { label: 'Month', dates: `${dateOnly(data.periods.month.from)} - ${dateOnly(data.periods.month.to)}`, summary: data.summary.month },
+    ];
+
+    const otherBlock = data.summary.month.other.length
+      ? el('div.statement-pay',
+        el('h4', 'Other methods'),
+        data.summary.month.other.map((row) => el('div',
+          el('div.amount', money(row.total)),
+          el('div.meta', `${methodLabel(row.method)} · ${row.count} sale${row.count === 1 ? '' : 's'}`)
+        ))
+      )
+      : null;
+
+    return el('div.statement-paper',
+      el('div.statement-head',
+        el('div.store', state.settings.store_name || 'Cyber POS'),
+        state.settings.store_address ? el('div.line', state.settings.store_address) : null,
+        state.settings.store_phone ? el('div.line', `Tel: ${state.settings.store_phone}`) : null,
+        el('h2', 'Sales statement'),
+        el('div.line', `For ${dateOnly(data.date)} · generated ${dateTime(data.generated_at)}`)
+      ),
+
+      el('h3', 'Day, week and month'),
+      table([
+        { label: 'Period', render: (row) => row.label },
+        { label: 'Dates', render: (row) => row.dates },
+        { label: 'Sales', num: true, render: (row) => row.summary.count },
+        { label: 'Cash', num: true, render: (row) => money(row.summary.cash.total) },
+        { label: 'M-Pesa', num: true, render: (row) => money(row.summary.mpesa.total) },
+        { label: 'Other', num: true, render: (row) => money(otherTotal(row.summary)) },
+        { label: 'Total', num: true, render: (row) => money(row.summary.total) },
+      ], periodRows),
+
+      el('h3', 'Cash and M-Pesa (this month)'),
+      el('div.statement-payments',
+        paymentCard('Cash', data.summary.month.cash),
+        paymentCard('M-Pesa', data.summary.month.mpesa),
+        otherBlock
+      ),
+
+      el('h3', 'Every product: sold and remaining'),
+      table([
+        {
+          label: 'Product',
+          render: (product) => el('div',
+            el('div', { style: { fontWeight: '600' } }, product.name),
+            product.sku ? el('div', { style: { fontSize: '10.5px', color: '#64748b' } }, product.sku) : null
+          ),
+        },
+        { label: 'Category', render: (product) => product.category },
+        { label: 'Today', num: true, render: (product) => fmtQty(product.sold_day) },
+        { label: 'Week', num: true, render: (product) => fmtQty(product.sold_week) },
+        { label: 'Month', num: true, render: (product) => fmtQty(product.sold_month) },
+        { label: 'Revenue (month)', num: true, render: (product) => money(product.revenue_month) },
+        { label: 'Remaining', num: true, render: (product) => `${fmtQty(product.stock)} ${product.unit || 'pc'}` },
+      ], data.products, { empty: 'No active products' }),
+
+      el('div.statement-foot',
+        el('span', `Stock on hand: ${fmtQty(data.stock.units)} units · cost ${money(data.stock.cost_value)} · retail ${money(data.stock.retail_value)}`),
+        el('span', 'Cash and M-Pesa are separate. Voided sales are excluded.')
+      )
+    );
+  }
+
+  function paymentCard(label, bucket) {
+    return el('div.statement-pay',
+      el('h4', label),
+      el('div.amount', money(bucket.total)),
+      el('div.meta', `${bucket.count} sale${bucket.count === 1 ? '' : 's'}`),
+      label === 'Cash' && Number(bucket.change_due) > 0
+        ? el('div.meta', `change given ${money(bucket.change_due)}`)
+        : null
     );
   }
 
@@ -191,7 +301,7 @@ export default async function reportsView() {
           { label: 'When', render: (s) => dateTime(s.created_at) },
           { label: 'Customer', render: (s) => s.customer_name || el('span.muted', 'Walk-in') },
           { label: 'Served by', render: (s) => s.user_name || '—' },
-          { label: 'Payment', render: (s) => el('span.badge-pill', s.payment_method) },
+          { label: 'Payment', render: (s) => el('span.badge-pill', methodLabel(s.payment_method)) },
           { label: 'Total', num: true, render: (s) => money(s.total) },
           {
             label: 'Status',

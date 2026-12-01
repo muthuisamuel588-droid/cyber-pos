@@ -5,7 +5,7 @@ const auth = require('../auth');
 const { wrap, str, bad, notFound } = require('../util');
 
 const router = express.Router();
-router.use(auth.requireAuth, auth.requireRole('admin', 'manager'));
+router.use(auth.requireAuth, auth.requirePermission('canManageProducts'));
 
 function readBody(body, existing = {}) {
   const name = str(body.name) || str(existing.name);

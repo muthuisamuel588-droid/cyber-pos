@@ -93,7 +93,7 @@ router.get(
 
 router.get(
   '/export.csv',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const rows = req.db.prepare(`${SELECT_PRODUCT} ORDER BY p.name`).all();
     const csv = toCsv(
@@ -120,7 +120,7 @@ router.get(
 
 router.post(
   '/import',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const rows = parseCsv(str(req.body?.csv));
     if (!rows.length) throw bad('The CSV file has no product rows');
@@ -208,7 +208,7 @@ router.get(
 
 router.post(
   '/',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const data = readBody(req.db, req.body || {});
     const info = req.db
@@ -249,7 +249,7 @@ router.post(
 
 router.put(
   '/:id',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const id = int(req.params.id);
     const existing = req.db.prepare('SELECT * FROM products WHERE id = ?').get(id);
@@ -287,7 +287,7 @@ router.put(
 
 router.delete(
   '/:id',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const id = int(req.params.id);
     const product = req.db.prepare('SELECT * FROM products WHERE id = ?').get(id);

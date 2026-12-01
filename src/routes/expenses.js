@@ -33,7 +33,7 @@ router.get(
 
 router.get(
   '/export.csv',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageExpenses'),
   wrap((req, res) => {
     const rows = req.db.prepare('SELECT * FROM expenses ORDER BY expense_date DESC, id DESC').all();
     const csv = toCsv(
@@ -56,7 +56,7 @@ router.get(
 
 router.post(
   '/',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageExpenses'),
   wrap((req, res) => {
     const description = str(req.body?.description);
     if (!description) throw bad('Describe what the money was spent on');
@@ -86,7 +86,7 @@ router.post(
 
 router.delete(
   '/:id',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageExpenses'),
   wrap((req, res) => {
     const id = int(req.params.id);
     const expense = req.db.prepare('SELECT * FROM expenses WHERE id = ?').get(id);

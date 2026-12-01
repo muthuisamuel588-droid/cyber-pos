@@ -6,6 +6,21 @@ function line(char = '-', width = 32) {
   return char.repeat(width);
 }
 
+const METHOD_LABELS = {
+  cash: 'Cash',
+  mobile: 'M-Pesa',
+  mpesa: 'M-Pesa',
+  card: 'Card',
+  credit: 'On account',
+  split: 'Split',
+};
+
+/** Human name for a stored payment method, so the till never prints jargon. */
+export function methodLabel(method) {
+  const key = String(method || '').toLowerCase();
+  return METHOD_LABELS[key] || method || '';
+}
+
 export function receiptHtml(sale, settings) {
   const width = 32;
   const out = [];
@@ -53,7 +68,7 @@ export function receiptHtml(sale, settings) {
   if (Number(sale.tax_amount) > 0) out.push(pad(`Tax (${sale.tax_rate}%)`, money(sale.tax_amount, false)));
   out.push(line('='));
   out.push(pad('TOTAL', money(sale.total, false)));
-  out.push(pad(`Paid (${sale.payment_method})`, money(sale.paid, false)));
+  out.push(pad(`Paid (${methodLabel(sale.payment_method)})`, money(sale.paid, false)));
   if (Number(sale.change_due) > 0) out.push(pad('Change', money(sale.change_due, false)));
   out.push(line('='));
 
@@ -89,7 +104,7 @@ export function showReceipt(sale, settings) {
   document.getElementById('modal-root').appendChild(modalEl);
 }
 
-export function printArea(area) {
+export function printArea(area, width = '72mm') {
   const existing = document.getElementById('print-holder');
   if (existing) existing.remove();
 
@@ -97,7 +112,7 @@ export function printArea(area) {
   // never be made visible again by the print stylesheet.
   const parent = area.parentNode;
   const holder = el('div#print-holder', {
-    style: { position: 'absolute', left: '-9999px', top: '0', width: '72mm' },
+    style: { position: 'absolute', left: '-9999px', top: '0', width },
   }, area);
   document.body.appendChild(holder);
 

@@ -82,7 +82,7 @@ router.put(
 
 router.delete(
   '/:id',
-  auth.requireRole('admin', 'manager'),
+  auth.requirePermission('canManageProducts'),
   wrap((req, res) => {
     const id = Number(req.params.id);
     const existing = req.db.prepare('SELECT * FROM customers WHERE id = ?').get(id);

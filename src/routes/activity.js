@@ -5,7 +5,7 @@ const auth = require('../auth');
 const { wrap, int } = require('../util');
 
 const router = express.Router();
-router.use(auth.requireAuth, auth.requireRole('admin'));
+router.use(auth.requireAuth, auth.requirePermission('canManageUsers'));
 
 router.get(
   '/',

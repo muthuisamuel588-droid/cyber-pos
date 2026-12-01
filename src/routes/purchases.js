@@ -7,7 +7,7 @@ const { applyStockChange } = require('../stock');
 const { wrap, money, num, int, str, bad, notFound } = require('../util');
 
 const router = express.Router();
-router.use(auth.requireAuth, auth.requireRole('admin', 'manager'));
+router.use(auth.requireAuth, auth.requirePermission('canPurchase'));
 
 function purchaseWithItems(db, id) {
   const purchase = db.prepare('SELECT * FROM purchases WHERE id = ?').get(id);

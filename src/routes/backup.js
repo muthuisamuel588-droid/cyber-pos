@@ -9,7 +9,7 @@ const { DB_PATH, open, DEFAULT_SETTINGS } = require('../db');
 const { wrap, str, bad } = require('../util');
 
 const router = express.Router();
-router.use(auth.requireAuth, auth.requireRole('admin'));
+router.use(auth.requireAuth, auth.requirePermission('canBackup'));
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 200 * 1024 * 1024 } });
 
