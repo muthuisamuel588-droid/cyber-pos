@@ -85,7 +85,7 @@ app.use((err, _req, res, _next) => {
   });
 });
 
-const server = app.listen(PORT, HOST, () => {
+const server = process.env.VERCEL ? null : app.listen(PORT, HOST, () => {
   const banner = [
     '',
     '  Cyber POS is running',
@@ -104,6 +104,7 @@ const server = app.listen(PORT, HOST, () => {
 });
 
 function shutdown(signal) {
+  if (!server) process.exit(0);
   console.log(`\n${signal} received - closing Cyber POS.`);
   server.close(() => {
     try {
